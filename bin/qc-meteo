@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""qc-meteo — 晴川观象 Agent-Native 气象 CLI（零第三方依赖，支持 JSON/CSV/Table 输出）。"""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+DEFAULT_BASE_URL = "https://meteo.weishenai.cn"
+CONFIG_DIR = Path.home() / ".config" / "qc-meteo"
+CONFIG_FILE = CONFIG_DIR / "config.json"
+
+
+def _load_cfg() -> dict:
+    if CONFIG_FILE.exists():
+        try:
+            return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    return {}
+
+
+def _save_cfg(cfg: dict) -> None:
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        os.chmod(CONFIG_FILE, 0o600)
+    except OSError:
+        pass
+
+
+def _resolve_auth(args) -> tuple[str, str]:
+    cfg = _load_cfg()
+    base = (getattr(args, "base_url", None) or os.getenv("QINGCHUAN_BASE_URL") or cfg.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
+    token = getattr(args, "token", None) or os.getenv("QINGCHUAN_API_KEY") or cfg.get("token") or ""
+    return base, token
+
+
+def _emit(ok: bool, data=None, error: str | None = None, fmt: str = "json", exit_code: int = 0) -> None:
+    if fmt == "json":
+        payload = {"ok": ok, "data": data} if ok else {"ok": False, "error": error}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        if not ok:
+            print(f"ERROR: {error}", file=sys.stderr)
+        elif isinstance(data, str):
+            print(data)
+        else:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+    if exit_code:
+        sys.exit(exit_code)
+
+
+def _http_get(url: str, token: str) -> dict:
+    headers = {"Accept": "application/json", "User-Agent": "qc-meteo/1.0"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        raw = err.read().decode("utf-8", errors="replace")
+        try:
+            detail = json.loads(raw).get("detail") or raw
+        except ValueError:
+            detail = raw
+        raise RuntimeError(f"HTTP {err.code}: {detail}") from None
+    except urllib.error.URLError as err:
+        raise RuntimeError(f"网络错误：{err.reason}") from None
+
+
+def _hourly_to_csv(payload: dict) -> str:
+    hourly = payload.get("hourly") or {}
+    times = hourly.get("time") or []
+    keys = ["time"] + [k for k in hourly.keys() if k != "time"]
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(keys)
+    for idx in range(len(times)):
+        writer.writerow([hourly[k][idx] if idx < len(hourly[k]) else "" for k in keys])
+    return buf.getvalue()
+
+
+def _hourly_to_table(payload: dict, limit: int = 24) -> str:
+    hourly = payload.get("hourly") or {}
+    times = hourly.get("time") or []
+    keys = ["time"] + [k for k in hourly.keys() if k != "time"][:6]
+    rows = [keys]
+    for idx in range(min(len(times), limit)):
+        rows.append([str(hourly[k][idx] if idx < len(hourly[k]) else "") for k in keys])
+    widths = [max(len(r[i]) for r in rows) for i in range(len(keys))]
+    lines = ["  ".join(r[i].ljust(widths[i]) for i in range(len(keys))) for r in rows]
+    if len(times) > limit:
+        lines.append(f"... 共 {len(times)} 小时，可使用 --format csv --output out.csv 导出完整数据")
+    return "\n".join(lines)
+
+
+def cmd_auth_login(args) -> None:
+    cfg = _load_cfg()
+    cfg["token"] = args.token.strip()
+    if args.base_url:
+        cfg["base_url"] = args.base_url.rstrip("/")
+    elif "base_url" not in cfg:
+        cfg["base_url"] = DEFAULT_BASE_URL
+    _save_cfg(cfg)
+    masked = cfg["token"][:12] + "••••" + cfg["token"][-4:] if len(cfg["token"]) > 16 else "****"
+    _emit(True, {"saved": str(CONFIG_FILE), "base_url": cfg["base_url"], "token": masked}, fmt=args.format)
+
+
+def cmd_auth_status(args) -> None:
+    base, token = _resolve_auth(args)
+    masked = token[:12] + "••••" + token[-4:] if len(token) > 16 else ("(未配置)" if not token else "****")
+    _emit(True, {"configured": bool(token), "base_url": base, "token": masked, "config_file": str(CONFIG_FILE)}, fmt=args.format)
+
+
+def cmd_auth_logout(args) -> None:
+    if CONFIG_FILE.exists():
+        CONFIG_FILE.unlink()
+    _emit(True, {"logged_out": True}, fmt=args.format)
+
+
+def cmd_models(args) -> None:
+    base, token = _resolve_auth(args)
+    data = _http_get(f"{base}/api/v1/meteo/models", token)
+    _emit(True, data, fmt=args.format)
+
+
+def cmd_schema(args) -> None:
+    schema = {
+        "cli": "qc-meteo",
+        "version": "1.1.0",
+        "commands": {
+            "auth login": "qc-meteo auth login --token qc_live_xxx [--base-url URL]",
+            "auth status": "qc-meteo auth status --format json",
+            "models": "qc-meteo models --format json",
+            "cities": "qc-meteo cities --q 朝阳 [--limit 10] [--format json]",
+            "weather": "qc-meteo weather (--city 北京 | --adcode 110000 | --lat 39.9 --lon 116.4) [--days 7] [--hours 24] [--format json|text]",
+            "forecast": "qc-meteo forecast (--city 南通 | --lat 31.98 --lon 121.09) [--model ecmwf_ifs025] [--preset basic|wind_power|solar_power|extreme] [--hourly temperature_2m,wind_speed_100m] [--days 7] [--past-days 0] [--format json|csv|table] [--output file.csv]",
+            "archive": "qc-meteo archive (--city 南通 | --lat 31.98 --lon 121.09) --start 2026-12-01 --end 2026-12-10 [--model era5_seamless] [--hourly shortwave_radiation,temperature_2m] [--format json|csv] [--output hist.csv]",
+            "ensemble": "qc-meteo ensemble (--city 南通 | --lat 31.98 --lon 121.09) [--model ecmwf_ifs025] [--hourly temperature_2m,wind_speed_100m] [--days 7] [--format json] [--output ens.json]",
+            "elevation": "qc-meteo elevation (--city 南通 | --lat 31.98 --lon 121.09) [--format json]",
+            "compare": "qc-meteo compare (--city 南通 | --lat 31.98 --lon 121.09) --variable wind_speed_100m [--models ifs,aifs,gfs,grapes] [--days 3] [--format json]",
+        },
+    }
+    _emit(True, schema, fmt=args.format)
+
+
+def _location_params(args) -> dict[str, str]:
+    params: dict[str, str] = {}
+    if getattr(args, "lat", None) is not None and getattr(args, "lon", None) is not None:
+        params["latitude"] = str(args.lat)
+        params["longitude"] = str(args.lon)
+    elif getattr(args, "adcode", None):
+        params["adcode"] = str(args.adcode)
+    elif getattr(args, "city", None):
+        params["city"] = str(args.city)
+    else:
+        raise ValueError("请提供 --city（如 --city 北京）、--adcode 或 --lat + --lon")
+    return params
+
+
+def cmd_cities(args) -> None:
+    base, token = _resolve_auth(args)
+    url = f"{base}/api/v1/meteo/cities?{urllib.parse.urlencode({'q': args.q, 'limit': str(args.limit)})}"
+    data = _http_get(url, token)
+    _emit(True, data, fmt=args.format)
+
+
+def cmd_weather(args) -> None:
+    base, token = _resolve_auth(args)
+    if not token:
+        _emit(False, error="未配置 API Token，请先执行: qc-meteo auth login --token <YOUR_TOKEN>", fmt=args.format, exit_code=2)
+    params = {
+        **_location_params(args),
+        "days": str(args.days),
+        "hours": str(args.hours),
+        "model": args.model,
+        "timezone": args.timezone,
+    }
+    url = f"{base}/api/v1/meteo/weather?{urllib.parse.urlencode(params)}"
+    data = _http_get(url, token)
+    if args.format == "text":
+        loc = data.get("location") or {}
+        now = data.get("now") or {}
+        lines = [
+            f"{loc.get('display_name') or loc.get('name')}  当前: {now.get('text')} {now.get('temp')}°C (体感 {now.get('feels_like')}°C)  {now.get('wind_dir')} {now.get('wind_scale')}  湿度 {now.get('humidity')}%",
+        ]
+        for d in (data.get("daily") or []):
+            lines.append(f"  {d.get('date')}  {d.get('text')}  {d.get('temp_min')}~{d.get('temp_max')}°C  {d.get('wind_dir')} {d.get('wind_scale_max') or d.get('wind_scale')}  降水 {d.get('precipitation')}mm")
+        print("\n".join(lines))
+        return
+    _emit(True, data, fmt=args.format)
+
+
+def cmd_forecast(args) -> None:
+    base, token = _resolve_auth(args)
+    if not token:
+        _emit(False, error="未配置 API Token，请先执行: qc-meteo auth login --token <YOUR_TOKEN>", fmt=args.format, exit_code=2)
+    params = {
+        **_location_params(args),
+        "forecast_days": str(args.days),
+        "timezone": args.timezone,
+    }
+    if args.past_days:
+        params["past_days"] = str(args.past_days)
+    if args.model:
+        params["models"] = args.model
+    if args.preset:
+        params["preset"] = args.preset
+    if args.hourly:
+        params["hourly"] = args.hourly
+    url = f"{base}/api/v1/meteo/forecast?{urllib.parse.urlencode(params)}"
+    data = _http_get(url, token)
+
+    if args.output:
+        out_path = Path(args.output)
+        if args.format == "csv" or out_path.suffix.lower() == ".csv":
+            out_path.write_text(_hourly_to_csv(data), encoding="utf-8")
+        else:
+            out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        _emit(True, {"saved": str(out_path.resolve()), "hours": len((data.get("hourly") or {}).get("time") or [])}, fmt="json")
+        return
+
+    if args.format == "csv":
+        print(_hourly_to_csv(data), end="")
+    elif args.format == "table":
+        print(_hourly_to_table(data))
+    else:
+        _emit(True, data, fmt="json")
+
+
+def cmd_archive(args) -> None:
+    base, token = _resolve_auth(args)
+    if not token:
+        _emit(False, error="未配置 API Token，请先执行: qc-meteo auth login --token <YOUR_TOKEN>", fmt=args.format, exit_code=2)
+    params = {
+        **_location_params(args),
+        "start_date": args.start,
+        "end_date": args.end,
+        "timezone": args.timezone,
+    }
+    if args.model:
+        params["models"] = args.model
+    if args.hourly:
+        params["hourly"] = args.hourly
+    if args.temporal_resolution:
+        params["temporal_resolution"] = args.temporal_resolution
+    url = f"{base}/api/v1/meteo/archive?{urllib.parse.urlencode(params)}"
+    data = _http_get(url, token)
+    if args.output:
+        out_path = Path(args.output)
+        if args.format == "csv" or out_path.suffix.lower() == ".csv":
+            out_path.write_text(_hourly_to_csv(data), encoding="utf-8")
+        else:
+            out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        _emit(True, {"saved": str(out_path.resolve()), "hours": len((data.get("hourly") or {}).get("time") or [])}, fmt="json")
+        return
+    if args.format == "csv":
+        print(_hourly_to_csv(data), end="")
+    elif args.format == "table":
+        print(_hourly_to_table(data))
+    else:
+        _emit(True, data, fmt="json")
+
+
+def cmd_ensemble(args) -> None:
+    base, token = _resolve_auth(args)
+    if not token:
+        _emit(False, error="未配置 API Token，请先执行: qc-meteo auth login --token <YOUR_TOKEN>", fmt=args.format, exit_code=2)
+    params = {
+        **_location_params(args),
+        "models": args.model,
+        "forecast_days": str(args.days),
+        "timezone": args.timezone,
+    }
+    if args.hourly:
+        params["hourly"] = args.hourly
+    url = f"{base}/api/v1/meteo/ensemble?{urllib.parse.urlencode(params)}"
+    data = _http_get(url, token)
+    if args.output:
+        Path(args.output).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        _emit(True, {"saved": str(Path(args.output).resolve())}, fmt="json")
+        return
+    _emit(True, data, fmt=args.format)
+
+
+def cmd_elevation(args) -> None:
+    base, token = _resolve_auth(args)
+    if not token:
+        _emit(False, error="未配置 API Token，请先执行: qc-meteo auth login --token <YOUR_TOKEN>", fmt=args.format, exit_code=2)
+    url = f"{base}/api/v1/meteo/elevation?{urllib.parse.urlencode(_location_params(args))}"
+    data = _http_get(url, token)
+    _emit(True, data, fmt=args.format)
+
+
+def cmd_compare(args) -> None:
+    base, token = _resolve_auth(args)
+    if not token:
+        _emit(False, error="未配置 API Token，请先执行: qc-meteo auth login --token <YOUR_TOKEN>", fmt=args.format, exit_code=2)
+    params = {
+        **_location_params(args),
+        "variable": args.variable,
+        "forecast_days": str(args.days),
+        "timezone": args.timezone,
+    }
+    if args.models:
+        params["models"] = args.models
+    url = f"{base}/api/v1/meteo/compare?{urllib.parse.urlencode(params)}"
+    data = _http_get(url, token)
+    if args.output:
+        Path(args.output).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        _emit(True, {"saved": str(Path(args.output).resolve()), "models": data.get("models")}, fmt="json")
+        return
+    _emit(True, data, fmt=args.format)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="qc-meteo", description="晴川观象气象数据 Agent-Native CLI")
+    parser.add_argument("--base-url", help="覆盖服务端地址")
+    parser.add_argument("--token", help="覆盖 API Token")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_auth = sub.add_parser("auth", help="认证管理")
+    sub_auth = p_auth.add_subparsers(dest="auth_cmd", required=True)
+    p_login = sub_auth.add_parser("login", help="保存 API Token 到本地配置")
+    p_login.add_argument("--token", required=True, help="晴川观象 API Token (qc_live_...)")
+    p_login.add_argument("--base-url", help="自定义服务地址")
+    p_login.add_argument("--format", choices=["json", "text"], default="json")
+    p_login.set_defaults(func=cmd_auth_login)
+
+    p_status = sub_auth.add_parser("status", help="查看当前认证状态")
+    p_status.add_argument("--format", choices=["json", "text"], default="json")
+    p_status.set_defaults(func=cmd_auth_status)
+
+    p_logout = sub_auth.add_parser("logout", help="清除本地 Token")
+    p_logout.add_argument("--format", choices=["json", "text"], default="json")
+    p_logout.set_defaults(func=cmd_auth_logout)
+
+    p_models = sub.add_parser("models", help="查看可用气象模型与要素目录")
+    p_models.add_argument("--format", choices=["json", "text"], default="json")
+    p_models.set_defaults(func=cmd_models)
+
+    p_schema = sub.add_parser("schema", help="输出 CLI 命令结构供 AI Agent 自发现")
+    p_schema.add_argument("--format", choices=["json", "text"], default="json")
+    p_schema.set_defaults(func=cmd_schema)
+
+    p_cities = sub.add_parser("cities", help="模糊搜索全国 3,500+ 省市区县（GeoAPI）")
+    p_cities.add_argument("--q", required=True, help="城市名、省市组合、拼音或 adcode")
+    p_cities.add_argument("--limit", type=int, default=10)
+    p_cities.add_argument("--format", choices=["json", "text"], default="json")
+    p_cities.set_defaults(func=cmd_cities)
+
+    p_weather = sub.add_parser("weather", help="商业级城市天气（实况+7~14天+逐时+生活指数）")
+    p_weather.add_argument("--city", help="城市/区县名，支持模糊匹配，如 北京、江苏南通")
+    p_weather.add_argument("--adcode", help="6 位国标行政区划码，如 110000")
+    p_weather.add_argument("--lat", type=float, help="纬度 (-90~90)")
+    p_weather.add_argument("--lon", type=float, help="经度 (-180~180)")
+    p_weather.add_argument("--days", type=int, default=7, help="未来天数 (1-14)")
+    p_weather.add_argument("--hours", type=int, default=24, help="未来小时数 (1-72)")
+    p_weather.add_argument("--model", default="ecmwf_ifs025")
+    p_weather.add_argument("--timezone", default="Asia/Shanghai")
+    p_weather.add_argument("--format", choices=["json", "text"], default="json")
+    p_weather.set_defaults(func=cmd_weather)
+
+    p_fc = sub.add_parser("forecast", help="拉取指定城市或坐标逐时气象预报")
+    p_fc.add_argument("--city", help="城市/区县名，如 江苏南通")
+    p_fc.add_argument("--adcode", help="6 位国标行政区划码")
+    p_fc.add_argument("--lat", type=float, help="纬度 (-90~90)")
+    p_fc.add_argument("--lon", type=float, help="经度 (-180~180)")
+    p_fc.add_argument("--model", default="ecmwf_ifs025", help="模型 ID 或别名，支持逗号多选，如 ifs,gfs")
+    p_fc.add_argument("--preset", choices=["basic", "wind_power", "solar_power", "extreme"], help="场景预设要素包")
+    p_fc.add_argument("--hourly", help="自定义逐时要素，逗号分隔")
+    p_fc.add_argument("--days", type=int, default=3, help="预报天数 (1-16)")
+    p_fc.add_argument("--past-days", type=int, default=0, help="回溯历史天数 (0-92)")
+    p_fc.add_argument("--timezone", default="Asia/Shanghai", help="时区")
+    p_fc.add_argument("--format", choices=["json", "csv", "table"], default="json")
+    p_fc.add_argument("--output", "-o", help="导出到本地文件路径（支持 .csv / .json）")
+    p_fc.set_defaults(func=cmd_forecast)
+
+    p_arc = sub.add_parser("archive", help="拉取历史气象再分析数据")
+    p_arc.add_argument("--city", help="城市/区县名")
+    p_arc.add_argument("--adcode", help="6 位国标行政区划码")
+    p_arc.add_argument("--lat", type=float)
+    p_arc.add_argument("--lon", type=float)
+    p_arc.add_argument("--start", required=True, help="开始日期 YYYY-MM-DD")
+    p_arc.add_argument("--end", required=True, help="结束日期 YYYY-MM-DD")
+    p_arc.add_argument("--model", help="历史模型，如 era5_seamless")
+    p_arc.add_argument("--hourly", help="逐时要素，逗号分隔")
+    p_arc.add_argument("--temporal-resolution", choices=["hourly", "native", "hourly_3", "hourly_6"])
+    p_arc.add_argument("--timezone", default="Asia/Shanghai")
+    p_arc.add_argument("--format", choices=["json", "csv", "table"], default="json")
+    p_arc.add_argument("--output", "-o", help="导出到本地文件路径")
+    p_arc.set_defaults(func=cmd_archive)
+
+    p_ens = sub.add_parser("ensemble", help="拉取多成员集合预报（评估预报不确定性）")
+    p_ens.add_argument("--city", help="城市/区县名")
+    p_ens.add_argument("--adcode", help="6 位国标行政区划码")
+    p_ens.add_argument("--lat", type=float)
+    p_ens.add_argument("--lon", type=float)
+    p_ens.add_argument("--model", default="ecmwf_ifs025", help="集合预报模型")
+    p_ens.add_argument("--hourly", default="temperature_2m,wind_speed_100m,shortwave_radiation")
+    p_ens.add_argument("--days", type=int, default=7)
+    p_ens.add_argument("--timezone", default="Asia/Shanghai")
+    p_ens.add_argument("--format", choices=["json", "text"], default="json")
+    p_ens.add_argument("--output", "-o", help="保存 JSON 文件路径")
+    p_ens.set_defaults(func=cmd_ensemble)
+
+    p_elv = sub.add_parser("elevation", help="查询城市或坐标海拔高程（米）")
+    p_elv.add_argument("--city", help="城市/区县名")
+    p_elv.add_argument("--adcode", help="6 位国标行政区划码")
+    p_elv.add_argument("--lat", type=float)
+    p_elv.add_argument("--lon", type=float)
+    p_elv.add_argument("--format", choices=["json", "text"], default="json")
+    p_elv.set_defaults(func=cmd_elevation)
+
+    p_cmp = sub.add_parser("compare", help="横向对比多个数值天气预报模型")
+    p_cmp.add_argument("--city", help="城市/区县名")
+    p_cmp.add_argument("--adcode", help="6 位国标行政区划码")
+    p_cmp.add_argument("--lat", type=float)
+    p_cmp.add_argument("--lon", type=float)
+    p_cmp.add_argument("--variable", default="temperature_2m", help="对比的气象要素")
+    p_cmp.add_argument("--models", default="ifs,aifs,gfs,grapes", help="模型列表，逗号分隔")
+    p_cmp.add_argument("--days", type=int, default=3)
+    p_cmp.add_argument("--timezone", default="Asia/Shanghai")
+    p_cmp.add_argument("--format", choices=["json", "text"], default="json")
+    p_cmp.add_argument("--output", "-o", help="保存 JSON 文件路径")
+    p_cmp.set_defaults(func=cmd_compare)
+
+    args = parser.parse_args()
+    try:
+        args.func(args)
+    except Exception as exc:
+        _emit(False, error=str(exc), fmt=getattr(args, "format", "json"), exit_code=1)
+
+
+if __name__ == "__main__":
+    main()
