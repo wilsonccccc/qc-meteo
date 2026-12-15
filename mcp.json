@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "qingchuan-meteo": {
+      "url": "https://meteo.weishenai.cn/api/mcp",
+      "headers": {
+        "Authorization": "Bearer qc_live_YOUR_TOKEN"
+      }
+    }
+  }
+}

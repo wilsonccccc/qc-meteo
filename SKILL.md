@@ -24,9 +24,13 @@ qc-meteo auth login --token "<YOUR_API_KEY>"
 # 搜索全国 3,500+ 省/市/区县（支持简称、省市组合、拼音、adcode）
 qc-meteo cities --q 朝阳 --format json
 
-# 一键查实况 + 未来 7–14 天 + 逐时 + 生活指数（穿衣/带伞/防晒/运动/洗车）
+# 一键查实况 + 生效预警 + 未来 7–14 天 + 逐时 + 生活指数（穿衣/带伞/防晒/运动/洗车）
 qc-meteo weather --city 北京 --days 7 --hours 24 --format json
 qc-meteo weather --city 江苏南通 --format text
+
+# 查询全国或指定城市/省份的实时气象灾害预警（红/橙/黄/蓝）
+qc-meteo warnings --city 南京 --format text
+qc-meteo warnings --province 陕西 --level 橙 --format json
 ```
 
 2. **查看可用模型与要素目录**
