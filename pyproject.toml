@@ -4,18 +4,49 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qc-meteo"
-version = "1.1.0"
-description = "Zero-dependency CLI, AI Agent Skill & MCP client for Qingchuan Meteo (China 3,577-city weather, real-time NMC warnings, 4 NWP models, 51-member ensemble, ERA5 archive)"
+version = "1.2.0"
+description = "Zero-dependency CLI, AI Agent Skill & Remote MCP client for Qingchuan Meteo (China 3,577-city weather, real-time NMC warnings, 4 NWP models, 51-member ensemble, ERA5 archive)"
 readme = "README.md"
 requires-python = ">=3.8"
 license = {text = "MIT"}
 authors = [{name = "Qingchuan Meteo"}]
-keywords = ["weather", "weather-api", "china-weather", "warnings", "ecmwf", "era5", "nwp", "mcp", "ai-agent", "cli"]
+keywords = [
+    "weather",
+    "weather-api",
+    "china-weather",
+    "weather-warnings",
+    "ecmwf",
+    "era5",
+    "nwp",
+    "mcp",
+    "remote-mcp",
+    "ai-agent",
+    "agent-skills",
+    "cli",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
 
 [project.urls]
 Homepage = "https://meteo.weishenai.cn/"
 Documentation = "https://meteo.weishenai.cn/weather-api/"
 Repository = "https://github.com/xiaoguo123456/qc-meteo"
+Issues = "https://github.com/xiaoguo123456/qc-meteo/issues"
+Changelog = "https://github.com/xiaoguo123456/qc-meteo/releases"
 
 [project.scripts]
 qc-meteo = "qc_meteo.cli:main"

@@ -57,7 +57,7 @@ qc-meteo compare --lat 31.98 --lon 121.09 --variable shortwave_radiation --model
 
 5. **ERA5 历史气象再分析数据**
 ```bash
-# 查询历史气象再分析（ERA5 约有 5 天发布延迟）
+# 查询历史气象再分析（ERA5 约有 5 天发布延迟，单次跨度上限 366 天，多年请按年分段拉取）
 qc-meteo archive --lat 31.98 --lon 121.09 --start 2026-12-01 --end 2026-12-05 --model era5_seamless --hourly temperature_2m,wind_speed_100m,shortwave_radiation --format csv --output era5_history.csv
 
 # 查询近几日短期历史分析场 + 未来预报
