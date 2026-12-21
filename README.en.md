@@ -1,6 +1,7 @@
 # qc-meteo — Free China Weather, Real-Time Warnings, NWP & ERA5 API / CLI / Agent Skill / Remote MCP
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![PyPI version](https://img.shields.io/pypi/v/qc-meteo.svg)](https://pypi.org/project/qc-meteo/)
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](#)
 [![Remote MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-165DFF.svg)](https://meteo.weishenai.cn/ai-skill/?from=github-en)
@@ -84,11 +85,11 @@ console.log(data.location.display_name, data.now.text, `${data.now.temp}°C`);
 ### 3. CLI & Agent Skill (`qc-meteo`, Zero Dependencies)
 
 ```bash
-# Install CLI + Agent Skill (~/.agents/skills/qingchuan-meteo/SKILL.md)
-curl -fsSL "https://meteo.weishenai.cn/api/v1/cli/install.sh" | sh
+# Install from PyPI (recommended, zero third-party dependencies)
+pip install qc-meteo
 
-# Or install via pip
-pip install "git+https://github.com/xiaoguo123456/qc-meteo.git"
+# Or install CLI + Agent Skill (~/.agents/skills/qingchuan-meteo/SKILL.md)
+curl -fsSL "https://meteo.weishenai.cn/api/v1/cli/install.sh" | sh
 
 # Save your free personal token
 qc-meteo auth login --token "qc_live_YOUR_TOKEN"

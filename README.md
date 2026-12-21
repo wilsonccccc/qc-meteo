@@ -1,6 +1,7 @@
 # qc-meteo · 晴川观象免费开放气象 API / Agent Skill / Remote MCP
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![PyPI version](https://img.shields.io/pypi/v/qc-meteo.svg)](https://pypi.org/project/qc-meteo/)
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](#)
 [![Remote MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-165DFF.svg)](https://meteo.weishenai.cn/ai-skill/?from=github)
@@ -82,11 +83,11 @@ console.log(data.location.display_name, data.now.text, `${data.now.temp}°C`);
 ### 3. 安装 `qc-meteo` CLI（零第三方依赖）
 
 ```bash
-# 方式 A：一键安装脚本（同时写入 ~/.agents/skills/qingchuan-meteo/SKILL.md）
-curl -fsSL "https://meteo.weishenai.cn/api/v1/cli/install.sh" | sh
+# 方式 A：通过 PyPI 直接安装（推荐，零第三方依赖）
+pip install qc-meteo
 
-# 方式 B：通过 pip 直接从 GitHub 安装
-pip install "git+https://github.com/xiaoguo123456/qc-meteo.git"
+# 方式 B：一键安装脚本（同时写入 ~/.agents/skills/qingchuan-meteo/SKILL.md）
+curl -fsSL "https://meteo.weishenai.cn/api/v1/cli/install.sh" | sh
 
 # 登录保存 Token
 qc-meteo auth login --token "qc_live_YOUR_TOKEN"
