@@ -5,6 +5,7 @@
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](#)
 [![Remote MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-165DFF.svg)](https://meteo.weishenai.cn/ai-skill/?from=github-en)
+[![Qingchuan Meteo MCP connector](https://glama.ai/mcp/connectors/cn.weishenai.meteo/qingchuan-meteo/badges/score.svg)](https://glama.ai/mcp/connectors/cn.weishenai.meteo/qingchuan-meteo)
 [![中文文档](https://img.shields.io/badge/Docs-%E4%B8%AD%E6%96%87-blue.svg)](./README.md)
 
 ![Qingchuan Meteo — Free China Weather, Warnings, NWP & ERA5 API](./assets/weather-warnings-cover.jpg)
